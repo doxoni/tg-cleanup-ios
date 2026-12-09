@@ -16,7 +16,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: tdlib-ios-v2
+          key: tdlib-ios-v3
 
       - name: Build TDLib for iOS
         if: steps.cache.outputs.cache-hit != 'true'
@@ -32,9 +32,11 @@ jobs:
           sed -i '' 's/^platforms=.*/platforms="iOS"/' build.sh
           ./build-openssl.sh
           ./build.sh
-          mkdir -p "$GITHUB_WORKSPACE/vendor/include"
+          mkdir -p "$GITHUB_WORKSPACE/vendor"
           cp -R tdjson/libtdjson.xcframework "$GITHUB_WORKSPACE/vendor/"
-          cp /tmp/td/td/telegram/td_json_client.h "$GITHUB_WORKSPACE/vendor/include/"
+          # Весь набор установленных заголовков, включая td/telegram/tdjson_export.h
+          mkdir -p "$GITHUB_WORKSPACE/vendor/include"
+          cp -R tdjson/iOS/include/. "$GITHUB_WORKSPACE/vendor/include/"
 
       - name: Install XcodeGen
         run: brew install xcodegen
