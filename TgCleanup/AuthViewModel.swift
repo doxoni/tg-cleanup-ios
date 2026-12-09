@@ -1,6 +1,14 @@
 import Foundation
 import SwiftUI
 
+/// Аккаунт в приложении. Идентификатор = номер телефона в международном формате.
+struct Account: Codable, Identifiable, Equatable {
+    var id: String
+    var apiId: Int
+    var apiHash: String
+    var phone: String
+}
+
 @MainActor
 final class AuthViewModel: ObservableObject {
     enum Step {
@@ -8,20 +16,35 @@ final class AuthViewModel: ObservableObject {
     }
 
     @Published var step: Step = .settings
-    @Published var apiId = UserDefaults.standard.string(forKey: "apiId") ?? ""
-    @Published var apiHash = UserDefaults.standard.string(forKey: "apiHash") ?? ""
-    @Published var phone = UserDefaults.standard.string(forKey: "phone") ?? ""
+    @Published var accounts: [Account] = []
+    @Published var activeId: String?
+    @Published var apiId = ""
+    @Published var apiHash = ""
+    @Published var phone = ""
     @Published var code = ""
     @Published var password = ""
     @Published var log = ""
     @Published var myName = ""
 
-    private var tg: TDLibClient?
     private(set) var myId = 0
+    private var tg: TDLibClient?
 
     var client: TDLibClient? { tg }
-    private var numericApiId = 0
 
+    private let accountsKey = "accountsList"
+    private let activeKey = "activeAccountId"
+
+    init() {
+        loadAccounts()
+        if let acc = accounts.first(where: { $0.id == activeId }) ?? accounts.first {
+            activeId = acc.id
+            fillFields(acc)
+        }
+    }
+
+    // MARK: - Аккаунты
+
+    /// Подключает введённый аккаунт: добавляет его или обновляет.
     func connect() {
         guard let id = Int(apiId.trimmingCharacters(in: .whitespaces)),
               !apiHash.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -29,22 +52,43 @@ final class AuthViewModel: ObservableObject {
             append("Проверь API ID (число), API Hash и телефон. Телефон должен начинаться с + и содержать код страны.")
             return
         }
-        phone = normalized
-        numericApiId = id
-        UserDefaults.standard.set(apiId, forKey: "apiId")
-        UserDefaults.standard.set(apiHash, forKey: "apiHash")
-        UserDefaults.standard.set(phone, forKey: "phone")
-
-        let client = TDLibClient()
-        client.onUpdate = { [weak self] update in
-            Task { @MainActor in
-                self?.handle(update)
-            }
+        let account = Account(id: normalized,
+                              apiId: id,
+                              apiHash: apiHash.trimmingCharacters(in: .whitespaces),
+                              phone: normalized)
+        if let index = accounts.firstIndex(where: { $0.id == normalized }) {
+            accounts[index] = account
+        } else {
+            accounts.append(account)
         }
-        tg = client
-        step = .connecting
-        client.startReceiving()
-        client.send(["@type": "setLogVerbosityLevel", "new_verbosity_level": 1])
+        activeId = account.id
+        saveAccounts()
+        phone = normalized
+        startClient(account)
+    }
+
+    /// Переключает на сохранённый аккаунт.
+    func select(_ id: String) {
+        guard let account = accounts.first(where: { $0.id == id }) else { return }
+        activeId = id
+        saveAccounts()
+        fillFields(account)
+        startClient(account)
+    }
+
+    /// Очищает поля, чтобы добавить новый аккаунт.
+    func startNewAccount() {
+        closeCurrent()
+        activeId = nil
+        saveAccounts()
+        apiId = ""
+        apiHash = ""
+        phone = ""
+        code = ""
+        password = ""
+        myName = ""
+        myId = 0
+        step = .settings
     }
 
     func submitCode() {
@@ -55,12 +99,42 @@ final class AuthViewModel: ObservableObject {
         tg?.send(["@type": "checkAuthenticationPassword", "password": password])
     }
 
-    private func handle(_ update: [String: Any]) {
+    // MARK: - Клиент TDLib
+
+    private func startClient(_ account: Account) {
+        closeCurrent()
+        myId = 0
+        myName = ""
+        code = ""
+        password = ""
+
+        let client = TDLibClient()
+        client.onUpdate = { [weak self, weak client] update in
+            Task { @MainActor in
+                guard let self, let client, self.tg === client else { return }
+                self.handle(update, account: account)
+            }
+        }
+        tg = client
+        step = .connecting
+        client.startReceiving()
+        client.send(["@type": "setLogVerbosityLevel", "new_verbosity_level": 1])
+    }
+
+    private func closeCurrent() {
+        if let old = tg {
+            old.send(["@type": "close"])
+            old.stop()
+        }
+        tg = nil
+    }
+
+    private func handle(_ update: [String: Any], account: Account) {
         switch update["@type"] as? String {
         case "updateAuthorizationState":
             guard let state = update["authorization_state"] as? [String: Any],
                   let type = state["@type"] as? String else { return }
-            authorizationChanged(type)
+            authorizationChanged(type, account: account)
         case "user":
             myName = (update["first_name"] as? String) ?? ""
             myId = (update["id"] as? NSNumber)?.intValue ?? 0
@@ -72,12 +146,12 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    private func authorizationChanged(_ type: String) {
+    private func authorizationChanged(_ type: String, account: Account) {
         switch type {
         case "authorizationStateWaitTdlibParameters":
-            tg?.send(tdlibParameters())
+            tg?.send(tdlibParameters(for: account))
         case "authorizationStateWaitPhoneNumber":
-            tg?.send(["@type": "setAuthenticationPhoneNumber", "phone_number": phone])
+            tg?.send(["@type": "setAuthenticationPhoneNumber", "phone_number": account.phone])
         case "authorizationStateWaitCode":
             step = .code
             append("Код отправлен в Telegram.")
@@ -94,10 +168,12 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    private func tdlibParameters() -> [String: Any] {
+    private func tdlibParameters(for account: Account) -> [String: Any] {
+        // У каждого аккаунта своя папка с данными TDLib
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("tdlib", isDirectory: true)
+            .appendingPathComponent(account.id, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return [
             "@type": "setTdlibParameters",
@@ -108,8 +184,8 @@ final class AuthViewModel: ObservableObject {
             "use_chat_info_database": true,
             "use_message_database": false,
             "use_secret_chats": false,
-            "api_id": numericApiId,
-            "api_hash": apiHash,
+            "api_id": account.apiId,
+            "api_hash": account.apiHash,
             "system_language_code": "ru",
             "device_model": "iPhone",
             "system_version": "iOS",
@@ -118,8 +194,39 @@ final class AuthViewModel: ObservableObject {
         ]
     }
 
-    /// Принимает номер с пробелами, скобками, дефисами и точками, например "+380 (67) 123-45-67".
-    /// Возвращает номер в формате "+380671234567" или nil, если номер не похож на настоящий.
+    // MARK: - Хранение
+
+    private func saveAccounts() {
+        if let data = try? JSONEncoder().encode(accounts) {
+            UserDefaults.standard.set(data, forKey: accountsKey)
+        }
+        UserDefaults.standard.set(activeId, forKey: activeKey)
+    }
+
+    private func loadAccounts() {
+        if let data = UserDefaults.standard.data(forKey: accountsKey),
+           let list = try? JSONDecoder().decode([Account].self, from: data) {
+            accounts = list
+        } else if let rawPhone = UserDefaults.standard.string(forKey: "phone"),
+                  let normalized = normalizedPhone(rawPhone),
+                  let hash = UserDefaults.standard.string(forKey: "apiHash"),
+                  let idText = UserDefaults.standard.string(forKey: "apiId"),
+                  let id = Int(idText) {
+            // Миграция со старой версии, где был один аккаунт
+            accounts = [Account(id: normalized, apiId: id, apiHash: hash, phone: normalized)]
+            saveAccounts()
+        }
+        activeId = UserDefaults.standard.string(forKey: activeKey) ?? activeId
+    }
+
+    private func fillFields(_ acc: Account) {
+        apiId = String(acc.apiId)
+        apiHash = acc.apiHash
+        phone = acc.phone
+    }
+
+    /// Принимает номер с пробелами, скобками, дефисами и точками.
+    /// Возвращает вид "+380671234567" или nil, если номер не похож на настоящий.
     private func normalizedPhone(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("+") else { return nil }

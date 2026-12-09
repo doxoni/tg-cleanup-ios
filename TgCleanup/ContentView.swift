@@ -11,6 +11,10 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !vm.accounts.isEmpty {
+                    accountSection
+                }
+
                 switch vm.step {
                 case .settings:
                     settingsSection
@@ -51,15 +55,39 @@ struct ContentView: View {
         return vm.log
     }
 
+    private var accountSection: some View {
+        Section("Аккаунты") {
+            ForEach(vm.accounts) { acc in
+                Button {
+                    vm.select(acc.id)
+                } label: {
+                    HStack {
+                        Text(acc.phone)
+                        Spacer()
+                        if acc.id == vm.activeId {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.blue)
+                        }
+                    }
+                }
+                .disabled(vm.step == .connecting || cleanup.isRunning)
+            }
+            Button("Добавить аккаунт") {
+                vm.startNewAccount()
+            }
+            .disabled(cleanup.isRunning)
+        }
+    }
+
     private var settingsSection: some View {
-        Section("Аккаунт") {
+        Section("Вход") {
             Link("Где взять API ID и API Hash", destination: URL(string: "https://my.telegram.org")!)
             TextField("API ID (число)", text: $vm.apiId)
                 .keyboardType(.numberPad)
             TextField("API Hash", text: $vm.apiHash)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-            TextField("Телефон, например +380...", text: $vm.phone)
+            TextField("Телефон, например +380 (67) 123-45-67", text: $vm.phone)
                 .keyboardType(.phonePad)
             Button("Войти") {
                 vm.connect()

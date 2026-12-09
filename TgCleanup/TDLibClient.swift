@@ -52,6 +52,11 @@ final class TDLibClient {
         }
     }
 
+    /// Останавливает фоновый цикл чтения (клиент больше не используется).
+    func stop() {
+        running = false
+    }
+
     private func dispatch(_ object: [String: Any]) {
         if let extra = object["@extra"] as? String, let completion = pending.removeValue(forKey: extra) {
             if (object["@type"] as? String) == "error" {
