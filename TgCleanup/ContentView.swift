@@ -147,6 +147,12 @@ struct ContentView: View {
                 }
                 .disabled(cleanup.isRunning)
                 .frame(maxWidth: .infinity)
+                if cleanup.isRunning {
+                    Button("Стоп", role: .destructive) {
+                        cleanup.stop()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
         }
     }
@@ -169,8 +175,6 @@ struct ContentView: View {
 
     private func runNow() {
         guard let client = vm.client else { return }
-        Task {
-            await cleanup.run(client: client, myId: vm.myId, options: opts)
-        }
+        cleanup.start(client: client, myId: vm.myId, options: opts)
     }
 }

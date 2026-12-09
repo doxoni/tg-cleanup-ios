@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 
 /// Очистка аккаунта через TDLib. Логика повторяет cleanup.py из версии для ПК.
+/// Работает потоком: каждый чат / каждого заблокированного обрабатывает сразу,
+/// без ожидания полного списка. Всё, что уже сделано, остаётся даже при остановке.
 @MainActor
 final class CleanupRunner: ObservableObject {
     struct Options {
@@ -21,6 +23,18 @@ final class CleanupRunner: ObservableObject {
 
     @Published var log = ""
     @Published var isRunning = false
+    private var worker: Task<Void, Never>?
+
+    /// Запускает очистку в фоне.
+    func start(client: TDLibClient, myId: Int, options: Options) {
+        guard !isRunning else { return }
+        worker = Task { await run(client: client, myId: myId, options: options) }
+    }
+
+    /// Останавливает очистку. Уже выполненные действия не откатываются.
+    func stop() {
+        worker?.cancel()
+    }
 
     func run(client: TDLibClient, myId: Int, options: Options) async {
         guard !isRunning else { return }
@@ -38,6 +52,8 @@ final class CleanupRunner: ObservableObject {
                 try await cleanBlocked(client: client, options: options)
             }
             append("Готово.")
+        } catch is CancellationError {
+            append("Остановлено. Всё, что уже выполнено, сохранено.")
         } catch let e as TDError {
             append("Ошибка \(e.code): \(e.message)")
         } catch {
@@ -61,6 +77,7 @@ final class CleanupRunner: ObservableObject {
     private func call(_ client: TDLibClient, _ request: [String: Any]) async throws -> [String: Any] {
         var attempts = 0
         while true {
+            try Task.checkCancellation()
             do {
                 let result = try await withCheckedThrowingContinuation { cont in
                     client.send(request) { result in
@@ -80,19 +97,6 @@ final class CleanupRunner: ObservableObject {
     }
 
     // MARK: - Чаты
-
-    private func loadAllChatIds(client: TDLibClient) async throws -> [Int] {
-        // Загружаем все чаты в кэш, пока TDLib не ответит 404 (чатов больше нет)
-        while true {
-            do {
-                _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": "chatListMain"], "limit": 100])
-            } catch let e as TDError where e.code == 404 {
-                break
-            }
-        }
-        let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": "chatListMain"], "limit": 10000])
-        return (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
-    }
 
     private struct ChatInfo {
         let title: String
@@ -132,54 +136,74 @@ final class CleanupRunner: ObservableObject {
 
     private func cleanChats(client: TDLibClient, myId: Int, options: Options) async throws {
         append("== Чаты ==")
-        let ids = try await loadAllChatIds(client: client)
+        var seen = Set<Int>()
         var handled = 0
+        var allLoaded = false
 
-        for id in ids {
-            let info = try await describeChat(client: client, id: id)
-
-            if options.skip.contains(where: { info.title.localizedCaseInsensitiveContains($0) }) {
-                continue
+        // Грузим чаты порциями и сразу обрабатываем новые
+        while true {
+            do {
+                _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": "chatListMain"], "limit": 100])
+            } catch let e as TDError where e.code == 404 {
+                allLoaded = true   // TDLib: чатов больше нет
             }
-
-            let label: String
-            switch info.kind {
-            case "private":
-                if info.userId == myId { continue }          // «Избранное» не трогаем
-                guard options.privateChats else { continue }
-                label = "чат"
-            case "group":
-                guard options.groups else { continue }
-                label = "группа"
-            case "channel":
-                guard options.channels else { continue }
-                label = "канал"
-            default:
-                continue
+            let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": "chatListMain"], "limit": 10000])
+            let ids = (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
+            for id in ids where !seen.contains(id) {
+                seen.insert(id)
+                if try await processChat(client: client, myId: myId, options: options, id: id) {
+                    handled += 1
+                }
             }
-
-            if info.owner && !options.owned {
-                append("  пропуск (твоя): \(info.title)")
-                continue
-            }
-
-            append("  \(label): \(info.title)")
-            handled += 1
-            guard options.run else { continue }
-
-            if info.kind == "private" {
-                // remove_from_chat_list + без revoke: удаляется только у меня
-                _ = try await call(client, [
-                    "@type": "deleteChatHistory",
-                    "chat_id": id,
-                    "remove_from_chat_list": true,
-                    "revoke": false,
-                ])
-            } else {
-                _ = try await call(client, ["@type": "leaveChat", "chat_id": id])
-            }
+            if allLoaded { break }
         }
         append("Чатов к обработке: \(handled)")
+    }
+
+    /// Возвращает true, если чат попал под очистку.
+    private func processChat(client: TDLibClient, myId: Int, options: Options, id: Int) async throws -> Bool {
+        let info = try await describeChat(client: client, id: id)
+
+        if options.skip.contains(where: { info.title.localizedCaseInsensitiveContains($0) }) {
+            return false
+        }
+
+        let label: String
+        switch info.kind {
+        case "private":
+            if info.userId == myId { return false }      // «Избранное» не трогаем
+            guard options.privateChats else { return false }
+            label = "чат"
+        case "group":
+            guard options.groups else { return false }
+            label = "группа"
+        case "channel":
+            guard options.channels else { return false }
+            label = "канал"
+        default:
+            return false
+        }
+
+        if info.owner && !options.owned {
+            append("  пропуск (твоя): \(info.title)")
+            return false
+        }
+
+        append("  \(label): \(info.title)")
+        guard options.run else { return true }
+
+        if info.kind == "private" {
+            // remove_from_chat_list + без revoke: удаляется только у меня
+            _ = try await call(client, [
+                "@type": "deleteChatHistory",
+                "chat_id": id,
+                "remove_from_chat_list": true,
+                "revoke": false,
+            ])
+        } else {
+            _ = try await call(client, ["@type": "leaveChat", "chat_id": id])
+        }
+        return true
     }
 
     // MARK: - Контакты
@@ -201,10 +225,12 @@ final class CleanupRunner: ObservableObject {
 
     private func cleanBlocked(client: TDLibClient, options: Options) async throws {
         append("== Заблокированные ==")
-
-        // Сначала собираем ВЕСЬ список страницами (а не только первые 100)
-        var senderIds: [Int] = []
+        var total = 0
+        // Сколько записей пропустили со смещением.
+        // В боевом режиме разблокированные пропадают из списка, поэтому двигаем смещение
+        // только на не-пользователей (чаты) и, в тесте, на каждого пользователя.
         var offset = 0
+
         while true {
             let res = try await call(client, [
                 "@type": "getBlockedMessageSenders",
@@ -214,28 +240,29 @@ final class CleanupRunner: ObservableObject {
             ])
             let senders = (res["senders"] as? [[String: Any]]) ?? []
             if senders.isEmpty { break }
-            offset += senders.count
-            for s in senders where (s["@type"] as? String) == "messageSenderUser" {
-                if let uid = (s["user_id"] as? NSNumber)?.intValue {
-                    senderIds.append(uid)
-                }
-            }
-        }
-        append("Найдено заблокированных: \(senderIds.count)")
 
-        var total = 0
-        for uid in senderIds {
-            let user = try await call(client, ["@type": "getUser", "user_id": uid])
-            let name = (user["first_name"] as? String) ?? ""
-            append("  разблокировать: \(name) (\(uid))")
-            total += 1
-            if options.run {
-                // block_list = null снимает блокировку (в TDLib 1.8 вместо toggleMessageSenderIsBlocked)
-                _ = try await call(client, [
-                    "@type": "setMessageSenderBlockList",
-                    "sender_id": ["@type": "messageSenderUser", "user_id": uid],
-                    "block_list": NSNull(),
-                ])
+            for s in senders {
+                guard (s["@type"] as? String) == "messageSenderUser",
+                      let uid = (s["user_id"] as? NSNumber)?.intValue else {
+                    offset += 1
+                    continue
+                }
+
+                let user = try await call(client, ["@type": "getUser", "user_id": uid])
+                let name = (user["first_name"] as? String) ?? ""
+                append("  разблокировать: \(name) (\(uid))")
+                total += 1
+
+                if options.run {
+                    // block_list = null снимает блокировку (в TDLib 1.8 вместо toggleMessageSenderIsBlocked)
+                    _ = try await call(client, [
+                        "@type": "setMessageSenderBlockList",
+                        "sender_id": ["@type": "messageSenderUser", "user_id": uid],
+                        "block_list": NSNull(),
+                    ])
+                } else {
+                    offset += 1   // тест: список не меняется, идём дальше
+                }
             }
         }
 
