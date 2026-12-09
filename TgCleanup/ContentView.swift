@@ -2,6 +2,10 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var vm = AuthViewModel()
+    @StateObject private var cleanup = CleanupRunner()
+    @State private var opts = CleanupRunner.Options()
+    @State private var skipText = ""
+    @State private var showConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -22,13 +26,26 @@ struct ContentView: View {
                 }
 
                 Section("Журнал") {
-                    Text(vm.log)
+                    Text(logText)
                         .font(.system(.caption, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .navigationTitle("Очистка Telegram")
+            .alert("Подтверждение", isPresented: $showConfirm) {
+                Button("Выполнить", role: .destructive) { runNow() }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Очистка будет выполнена НАСТОЯЩИМ образом, часть действий необратима. Ты сделал экспорт данных Telegram?")
+            }
         }
+    }
+
+    private var logText: String {
+        if vm.step == .ready && !cleanup.log.isEmpty {
+            return cleanup.log
+        }
+        return vm.log
     }
 
     private var settingsSection: some View {
@@ -67,10 +84,61 @@ struct ContentView: View {
     }
 
     private var readySection: some View {
-        Section {
-            Text("Вход выполнен: \(vm.myName)")
-            Text("Очистка появится на следующем этапе.")
-                .foregroundStyle(.secondary)
+        Group {
+            Section {
+                Text("Вход выполнен: \(vm.myName)")
+            }
+
+            Section("Что чистить") {
+                Toggle("Личные чаты и боты", isOn: $opts.privateChats)
+                Toggle("Группы: выйти", isOn: $opts.groups)
+                Toggle("Каналы: выйти", isOn: $opts.channels)
+                Toggle("Мои группы и каналы", isOn: $opts.owned)
+                Toggle("Контакты", isOn: $opts.contacts)
+                Toggle("Заблокированные", isOn: $opts.blocked)
+            }
+
+            Section("Режим") {
+                Toggle("Реально выполнить", isOn: $opts.run)
+                    .tint(.red)
+                Text(opts.run ? "Изменения будут сохранены в аккаунте" : "Без галочки только показ, ничего не меняется")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Не трогать диалоги, где в названии (через запятую)") {
+                TextField("например: мама, работа", text: $skipText)
+            }
+
+            Section {
+                Button(cleanup.isRunning ? "Работает..." : "Старт") {
+                    start()
+                }
+                .disabled(cleanup.isRunning)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func start() {
+        opts.skip = skipText
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        guard opts.anySelected, vm.client != nil else { return }
+
+        if opts.run {
+            showConfirm = true
+        } else {
+            runNow()
+        }
+    }
+
+    private func runNow() {
+        guard let client = vm.client else { return }
+        Task {
+            await cleanup.run(client: client, myId: vm.myId, options: opts)
         }
     }
 }

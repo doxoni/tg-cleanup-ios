@@ -17,6 +17,9 @@ final class AuthViewModel: ObservableObject {
     @Published var myName = ""
 
     private var tg: TDLibClient?
+    private(set) var myId = 0
+
+    var client: TDLibClient? { tg }
     private var numericApiId = 0
 
     func connect() {
@@ -60,6 +63,7 @@ final class AuthViewModel: ObservableObject {
             authorizationChanged(type)
         case "user":
             myName = (update["first_name"] as? String) ?? ""
+            myId = (update["id"] as? NSNumber)?.intValue ?? 0
             append("Вошли как \(myName).")
         case "error":
             append("Ошибка: \(update["message"] as? String ?? "неизвестная")")
