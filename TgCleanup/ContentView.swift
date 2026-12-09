@@ -33,6 +33,7 @@ struct ContentView: View {
 
     private var settingsSection: some View {
         Section("Аккаунт") {
+            Link("Где взять API ID и API Hash", destination: URL(string: "https://my.telegram.org")!)
             TextField("API ID (число)", text: $vm.apiId)
                 .keyboardType(.numberPad)
             TextField("API Hash", text: $vm.apiHash)
