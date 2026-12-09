@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -64,3 +67,11 @@ jobs:
         with:
           name: TgCleanup-ipa
           path: TgCleanup.ipa
+
+      - name: Publish release with IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: IPA сборка #${{ github.run_number }}
+          body: "Коммит ${{ github.sha }}. Скачать TgCleanup.ipa и установить через LiveContainer."
+          files: TgCleanup.ipa
