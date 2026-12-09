@@ -22,10 +22,11 @@ final class AuthViewModel: ObservableObject {
     func connect() {
         guard let id = Int(apiId.trimmingCharacters(in: .whitespaces)),
               !apiHash.trimmingCharacters(in: .whitespaces).isEmpty,
-              phone.hasPrefix("+") else {
-            append("Проверь API ID (число), API Hash и телефон (начинается с +).")
+              let normalized = normalizedPhone(phone) else {
+            append("Проверь API ID (число), API Hash и телефон. Телефон должен начинаться с + и содержать код страны.")
             return
         }
+        phone = normalized
         numericApiId = id
         UserDefaults.standard.set(apiId, forKey: "apiId")
         UserDefaults.standard.set(apiHash, forKey: "apiHash")
@@ -111,6 +112,16 @@ final class AuthViewModel: ObservableObject {
             "application_version": "1.0",
             "enable_storage_optimizer": true,
         ]
+    }
+
+    /// Принимает номер с пробелами, скобками, дефисами и точками, например "+380 (67) 123-45-67".
+    /// Возвращает номер в формате "+380671234567" или nil, если номер не похож на настоящий.
+    private func normalizedPhone(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("+") else { return nil }
+        let digits = trimmed.dropFirst().filter { $0.isASCII && $0.isNumber }
+        guard (7...15).contains(digits.count) else { return nil }
+        return "+" + String(digits)
     }
 
     private func append(_ text: String) {
