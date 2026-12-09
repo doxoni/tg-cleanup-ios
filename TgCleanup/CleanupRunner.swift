@@ -48,6 +48,11 @@ final class CleanupRunner: ObservableObject {
 
     private func append(_ text: String) {
         log += text + "\n"
+        // Храним только последние строки, чтобы длинный журнал не тормозил экран
+        let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
+        if lines.count > 300 {
+            log = lines.suffix(300).joined(separator: "\n")
+        }
     }
 
     // MARK: - Запросы к TDLib
@@ -57,11 +62,14 @@ final class CleanupRunner: ObservableObject {
         var attempts = 0
         while true {
             do {
-                return try await withCheckedThrowingContinuation { cont in
+                let result = try await withCheckedThrowingContinuation { cont in
                     client.send(request) { result in
                         cont.resume(with: result)
                     }
                 }
+                // Короткая пауза между запросами, чтобы не грузить телефон
+                try await Task.sleep(nanoseconds: 150_000_000)
+                return result
             } catch let e as TDError where e.code == 429 && attempts < 5 {
                 attempts += 1
                 let seconds = Int(e.message.filter { $0.isNumber }) ?? 30
