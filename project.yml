@@ -9,15 +9,16 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGN_IDENTITY: ""
     SWIFT_OBJC_BRIDGING_HEADER: TgCleanup/Bridging-Header.h
-    HEADER_SEARCH_PATHS: $(SRCROOT)/vendor/tdlib/include
-    LIBRARY_SEARCH_PATHS: $(SRCROOT)/vendor/tdlib/lib
-    OTHER_LDFLAGS: -ltdall -lc++ -lz
+    HEADER_SEARCH_PATHS: $(SRCROOT)/vendor/include
 targets:
   TgCleanup:
     type: application
     platform: iOS
     sources:
       - TgCleanup
+    dependencies:
+      - framework: vendor/libtdjson.xcframework
+        embed: true
     info:
       path: TgCleanup/Info.plist
       properties:

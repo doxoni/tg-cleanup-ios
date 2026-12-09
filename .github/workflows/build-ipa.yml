@@ -7,6 +7,7 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
@@ -14,19 +15,26 @@ jobs:
         id: cache
         uses: actions/cache@v4
         with:
-          path: vendor/tdlib
-          key: tdlib-ios-v1
+          path: vendor
+          key: tdlib-ios-v2
 
       - name: Build TDLib for iOS
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
+          brew install gperf cmake coreutils
           git clone --depth 1 https://github.com/tdlib/td.git /tmp/td
+          cd /tmp/td
+          mkdir native-build && cd native-build
+          cmake -DTD_GENERATE_SOURCE_FILES=ON ..
+          cmake --build .
           cd /tmp/td/example/ios
+          # Собираем только iOS (без macOS, watchOS, tvOS, visionOS), чтобы было быстрее
+          sed -i '' 's/^platforms=.*/platforms="iOS"/' build.sh
+          ./build-openssl.sh
           ./build.sh
-          # Сливаем все статические библиотеки в одну, чтобы не угадывать имена
-          mkdir -p "$GITHUB_WORKSPACE/vendor/tdlib/lib" "$GITHUB_WORKSPACE/vendor/tdlib/include"
-          libtool -static -o "$GITHUB_WORKSPACE/vendor/tdlib/lib/libtdall.a" $(find . -name "*.a")
-          cp /tmp/td/td/telegram/td_json_client.h "$GITHUB_WORKSPACE/vendor/tdlib/include/"
+          mkdir -p "$GITHUB_WORKSPACE/vendor/include"
+          cp -R tdjson/libtdjson.xcframework "$GITHUB_WORKSPACE/vendor/"
+          cp /tmp/td/td/telegram/td_json_client.h "$GITHUB_WORKSPACE/vendor/include/"
 
       - name: Install XcodeGen
         run: brew install xcodegen
