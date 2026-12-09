@@ -218,10 +218,11 @@ final class CleanupRunner: ObservableObject {
                 append("  разблокировать: \(name) (\(uid))")
                 total += 1
                 if options.run {
+                    // block_list = null снимает блокировку (в TDLib 1.8 вместо toggleMessageSenderIsBlocked)
                     _ = try await call(client, [
-                        "@type": "toggleMessageSenderIsBlocked",
+                        "@type": "setMessageSenderBlockList",
                         "sender_id": ["@type": "messageSenderUser", "user_id": uid],
-                        "is_blocked": false,
+                        "block_list": NSNull(),
                     ])
                 }
             }
