@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var opts = CleanupRunner.Options()
     @State private var skipText = ""
     @State private var showConfirm = false
+    @State private var showLog = false
 
     var body: some View {
         NavigationStack {
@@ -25,10 +26,12 @@ struct ContentView: View {
                     readySection
                 }
 
-                Section("Журнал") {
-                    Text(logText)
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Section {
+                    DisclosureGroup("Журнал", isExpanded: $showLog) {
+                        Text(logText)
+                            .font(.system(.caption, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
             .navigationTitle("Очистка Telegram")
@@ -121,6 +124,7 @@ struct ContentView: View {
     }
 
     private func start() {
+        showLog = true
         opts.skip = skipText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
