@@ -201,43 +201,55 @@ final class CleanupRunner: ObservableObject {
 
     private func cleanBlocked(client: TDLibClient, options: Options) async throws {
         append("== Заблокированные ==")
-        var total = 0
 
+        // Сначала собираем ВЕСЬ список страницами (а не только первые 100)
+        var senderIds: [Int] = []
+        var offset = 0
         while true {
             let res = try await call(client, [
                 "@type": "getBlockedMessageSenders",
                 "block_list": ["@type": "blockListMain"],
-                "offset": 0,
+                "offset": offset,
                 "limit": 100,
             ])
             let senders = (res["senders"] as? [[String: Any]]) ?? []
-
-            var ids: [Int] = []
+            if senders.isEmpty { break }
+            offset += senders.count
             for s in senders where (s["@type"] as? String) == "messageSenderUser" {
                 if let uid = (s["user_id"] as? NSNumber)?.intValue {
-                    ids.append(uid)
+                    senderIds.append(uid)
                 }
             }
-            if ids.isEmpty { break }
-
-            for uid in ids {
-                let user = try await call(client, ["@type": "getUser", "user_id": uid])
-                let name = (user["first_name"] as? String) ?? ""
-                append("  разблокировать: \(name) (\(uid))")
-                total += 1
-                if options.run {
-                    // block_list = null снимает блокировку (в TDLib 1.8 вместо toggleMessageSenderIsBlocked)
-                    _ = try await call(client, [
-                        "@type": "setMessageSenderBlockList",
-                        "sender_id": ["@type": "messageSenderUser", "user_id": uid],
-                        "block_list": NSNull(),
-                    ])
-                }
-            }
-
-            // В тестовом режиме список не меняется, поэтому выходим после первого прохода
-            if !options.run { break }
         }
-        append("Заблокированных к разблокировке: \(total)")
+        append("Найдено заблокированных: \(senderIds.count)")
+
+        var total = 0
+        for uid in senderIds {
+            let user = try await call(client, ["@type": "getUser", "user_id": uid])
+            let name = (user["first_name"] as? String) ?? ""
+            append("  разблокировать: \(name) (\(uid))")
+            total += 1
+            if options.run {
+                // block_list = null снимает блокировку (в TDLib 1.8 вместо toggleMessageSenderIsBlocked)
+                _ = try await call(client, [
+                    "@type": "setMessageSenderBlockList",
+                    "sender_id": ["@type": "messageSenderUser", "user_id": uid],
+                    "block_list": NSNull(),
+                ])
+            }
+        }
+
+        if options.run {
+            let left = try await call(client, [
+                "@type": "getBlockedMessageSenders",
+                "block_list": ["@type": "blockListMain"],
+                "offset": 0,
+                "limit": 1,
+            ])
+            let remaining = (left["total_count"] as? NSNumber)?.intValue ?? 0
+            append("Разблокировано: \(total). Осталось заблокированных: \(remaining)")
+        } else {
+            append("Заблокированных к разблокировке: \(total)")
+        }
     }
 }
