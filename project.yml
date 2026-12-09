@@ -24,9 +24,11 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           set -e
-          DYLIB=$(find "$SRCROOT/vendor/libtdjson.xcframework" -name libtdjson.dylib -path "*/ios-arm64/*" | head -n 1)
+          # В xcframework библиотека может называться libtdjson.1.8.72.dylib, поэтому ищем по шаблону
+          DYLIB=$(find "$SRCROOT/vendor/libtdjson.xcframework" -name 'libtdjson*.dylib' -path "*/ios-arm64/*" ! -path "*simulator*" | head -n 1)
           if [ -z "$DYLIB" ]; then
-            echo "error: libtdjson.dylib for ios-arm64 not found"
+            echo "error: device libtdjson dylib not found. Contents:"
+            find "$SRCROOT/vendor/libtdjson.xcframework" | head -n 50
             exit 1
           fi
           DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
