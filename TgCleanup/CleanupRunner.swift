@@ -230,6 +230,7 @@ final class CleanupRunner: ObservableObject {
         // В боевом режиме разблокированные пропадают из списка, поэтому двигаем смещение
         // только на не-пользователей (чаты) и, в тесте, на каждого пользователя.
         var offset = 0
+        var done = Set<Int>()   // кого уже обработали: повторно не трогаем, чтобы не ходить по кругу
 
         while true {
             let res = try await call(client, [
@@ -247,6 +248,13 @@ final class CleanupRunner: ObservableObject {
                     offset += 1
                     continue
                 }
+
+                if done.contains(uid) {
+                    // Остался в списке после разблокировки: пропускаем, двигаем смещение
+                    offset += 1
+                    continue
+                }
+                done.insert(uid)
 
                 let user = try await call(client, ["@type": "getUser", "user_id": uid])
                 let name = (user["first_name"] as? String) ?? ""
