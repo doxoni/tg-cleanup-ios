@@ -1,0 +1,56 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore TDLib cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: vendor/tdlib
+          key: tdlib-ios-v1
+
+      - name: Build TDLib for iOS
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/tdlib/td.git /tmp/td
+          cd /tmp/td/example/ios
+          ./build.sh
+          # Сливаем все статические библиотеки в одну, чтобы не угадывать имена
+          mkdir -p "$GITHUB_WORKSPACE/vendor/tdlib/lib" "$GITHUB_WORKSPACE/vendor/tdlib/include"
+          libtool -static -o "$GITHUB_WORKSPACE/vendor/tdlib/lib/libtdall.a" $(find . -name "*.a")
+          cp /tmp/td/td/telegram/td_json_client.h "$GITHUB_WORKSPACE/vendor/tdlib/include/"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild -project TgCleanup.xcodeproj -scheme TgCleanup \
+            -sdk iphoneos -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr TgCleanup.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TgCleanup-ipa
+          path: TgCleanup.ipa

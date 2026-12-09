@@ -1,0 +1,6 @@
+vendor/
+build/
+Payload/
+*.ipa
+TgCleanup.xcodeproj/
+.DS_Store

@@ -1,0 +1,27 @@
+name: TgCleanup
+options:
+  bundleIdPrefix: com.doxoni
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: ""
+    SWIFT_OBJC_BRIDGING_HEADER: TgCleanup/Bridging-Header.h
+    HEADER_SEARCH_PATHS: $(SRCROOT)/vendor/tdlib/include
+    LIBRARY_SEARCH_PATHS: $(SRCROOT)/vendor/tdlib/lib
+    OTHER_LDFLAGS: -ltdall -lc++ -lz
+targets:
+  TgCleanup:
+    type: application
+    platform: iOS
+    sources:
+      - TgCleanup
+    info:
+      path: TgCleanup/Info.plist
+      properties:
+        CFBundleDisplayName: TgCleanup
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
