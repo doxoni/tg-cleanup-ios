@@ -179,39 +179,56 @@ final class CleanupRunner: ObservableObject {
 
     private struct ChatInfo {
         let lastDate: Int     // unix-время последнего сообщения, 0 если сообщений нет
+        let lastText: String  // текст последнего сообщения, если есть (для проверки на фарси/арабский)
         let title: String
         let kind: String      // private, group, channel, other
         let owner: Bool
         let userId: Int?
     }
 
+    /// Персидский (фарси) и арабский шрифт: диапазоны Юникода для этих письменностей.
+    private func looksArabicScript(_ text: String) -> Bool {
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x0600...0x06FF, 0x0750...0x077F, 0x08A0...0x08FF, 0xFB50...0xFDFF, 0xFE70...0xFEFF:
+                return true
+            default:
+                continue
+            }
+        }
+        return false
+    }
+
     private func describeChat(client: TDLibClient, id: Int) async throws -> ChatInfo {
         let chat = try await call(client, ["@type": "getChat", "chat_id": id])
         let title = (chat["title"] as? String) ?? "без названия"
         let lastDate = ((chat["last_message"] as? [String: Any])?["date"] as? NSNumber)?.intValue ?? 0
+        let lastContent = (chat["last_message"] as? [String: Any])?["content"] as? [String: Any]
+        let lastText = (((lastContent?["text"] as? [String: Any])?["text"] as? String)
+                        ?? (lastContent?["caption"] as? [String: Any])?["text"] as? String) ?? ""
         guard let type = chat["type"] as? [String: Any], let typeName = type["@type"] as? String else {
-            return ChatInfo(lastDate: lastDate, title: title, kind: "other", owner: false, userId: nil)
+            return ChatInfo(lastDate: lastDate, lastText: lastText, title: title, kind: "other", owner: false, userId: nil)
         }
         switch typeName {
         case "chatTypePrivate", "chatTypeSecret":
             let userId = (type["user_id"] as? NSNumber)?.intValue
-            return ChatInfo(lastDate: lastDate, title: title, kind: "private", owner: false, userId: userId)
+            return ChatInfo(lastDate: lastDate, lastText: lastText, title: title, kind: "private", owner: false, userId: userId)
         case "chatTypeBasicGroup":
             let gid = (type["basic_group_id"] as? NSNumber)?.intValue ?? 0
             let g = try await call(client, ["@type": "getBasicGroup", "basic_group_id": gid])
             let status = (g["status"] as? [String: Any])?["@type"] as? String
-            return ChatInfo(lastDate: lastDate, title: title, kind: "group", owner: status == "chatMemberStatusCreator", userId: nil)
+            return ChatInfo(lastDate: lastDate, lastText: lastText, title: title, kind: "group", owner: status == "chatMemberStatusCreator", userId: nil)
         case "chatTypeSupergroup":
             let sid = (type["supergroup_id"] as? NSNumber)?.intValue ?? 0
             let isChannel = (type["is_channel"] as? Bool) ?? false
             let s = try await call(client, ["@type": "getSupergroup", "supergroup_id": sid])
             let status = (s["status"] as? [String: Any])?["@type"] as? String
-            return ChatInfo(lastDate: lastDate, title: title,
+            return ChatInfo(lastDate: lastDate, lastText: lastText, title: title,
                             kind: isChannel ? "channel" : "group",
                             owner: status == "chatMemberStatusCreator",
                             userId: nil)
         default:
-            return ChatInfo(lastDate: lastDate, title: title, kind: "other", owner: false, userId: nil)
+            return ChatInfo(lastDate: lastDate, lastText: lastText, title: title, kind: "other", owner: false, userId: nil)
         }
     }
 
@@ -267,16 +284,23 @@ final class CleanupRunner: ObservableObject {
                 let isBot = ((user["type"] as? [String: Any])?["@type"] as? String) == "userTypeBot"
                 if isBot {
                     let name = (user["first_name"] as? String) ?? info.title
-                    append("  бот: \(name)")
-                    if options.run {
-                        _ = try await call(client, [
-                            "@type": "setMessageSenderBlockList",
-                            "sender_id": ["@type": "messageSenderUser", "user_id": uid],
-                            "block_list": ["@type": "blockListMain"],
-                        ])
-                    }
-                    if !options.privateChats {
-                        return true   // бот обработан; саму переписку не трогаем
+                    // Трогаем не всех ботов, а только подозрительных: текст на арабском/фарси
+                    // (имя или последнее сообщение), без проверенного юзернейма от Telegram
+                    let verified = (user["is_verified"] as? Bool) ?? false
+                    let suspicious = !verified
+                        && (looksArabicScript(name) || looksArabicScript(info.lastText))
+                    if suspicious {
+                        append("  подозрительный бот (фарси/арабский): \(name)")
+                        if options.run {
+                            _ = try await call(client, [
+                                "@type": "setMessageSenderBlockList",
+                                "sender_id": ["@type": "messageSenderUser", "user_id": uid],
+                                "block_list": ["@type": "blockListMain"],
+                            ])
+                        }
+                        if !options.privateChats {
+                            return true   // бот обработан; саму переписку не трогаем
+                        }
                     }
                 }
             }

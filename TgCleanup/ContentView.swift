@@ -187,9 +187,9 @@ struct ContentView: View {
                     Toggle("Не трогать ботов (останутся в ЧС)", isOn: $opts.keepBotsBlocked)
                         .padding(.leading, 12)
                 }
-                Toggle("Боты: заблокировать, если пишут", isOn: $opts.blockBots)
+                Toggle("Подозрительные боты (фарси/арабский)", isOn: $opts.blockBots)
                 if opts.blockBots {
-                    Text("Проверяет личные чаты и блокирует ботов — после этого они не смогут писать снова.")
+                    Text("Блокирует не всех ботов, а только непроверенных, у которых имя или последнее сообщение на арабском или фарси.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

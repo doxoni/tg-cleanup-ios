@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 from telethon import TelegramClient, functions
@@ -16,6 +17,13 @@ PAUSE = SPEEDS["normal"]
 
 # Ставится в True из окна программы, чтобы остановить чистку
 STOP = False
+
+# Персидский (фарси) и арабский шрифт: диапазоны Юникода для этих письменностей
+ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+
+def looks_arabic_script(text):
+    return bool(text) and bool(ARABIC_SCRIPT_RE.search(text))
 
 
 class StopRequested(Exception):
@@ -48,7 +56,7 @@ def parse_args():
     p.add_argument("--blocked", action="store_true",
                    help="разблокировать всех заблокированных")
     p.add_argument("--bots", action="store_true",
-                   help="заблокировать ботов, которые пишут в личку (чтобы не писали снова)")
+                   help="заблокировать подозрительных ботов на арабском/фарси (не трогает обычных)")
     p.add_argument("--keep-bots-blocked", action="store_true",
                    help="при --blocked не трогать ботов: пусть остаются в чёрном списке")
     p.add_argument("--all", action="store_true",
@@ -110,18 +118,24 @@ async def clean_dialogs(client, args):
                 continue
             is_bot = getattr(ent, "bot", False)
             if is_bot and args.bots:
-                print(f"  бот: {name}")
-                done += 1
-                if args.run:
-                    try:
-                        inp = await client.get_input_entity(ent)
-                        await safe(client, functions.contacts.BlockRequest(id=inp))
-                    except StopRequested:
-                        raise
-                    except Exception as e:
-                        print(f"    ошибка: {e}")
-                if not args.private:
-                    continue
+                # Трогаем не всех ботов, а только подозрительных: текст на арабском/фарси
+                # (имя или последнее сообщение), без отметки verified от Telegram
+                last_text = getattr(getattr(d, "message", None), "message", "") or ""
+                verified = getattr(ent, "verified", False)
+                suspicious = not verified and (looks_arabic_script(name) or looks_arabic_script(last_text))
+                if suspicious:
+                    print(f"  подозрительный бот (фарси/арабский): {name}")
+                    done += 1
+                    if args.run:
+                        try:
+                            inp = await client.get_input_entity(ent)
+                            await safe(client, functions.contacts.BlockRequest(id=inp))
+                        except StopRequested:
+                            raise
+                        except Exception as e:
+                            print(f"    ошибка: {e}")
+                    if not args.private:
+                        continue
             if not args.private:
                 continue
             kind = "чат"
