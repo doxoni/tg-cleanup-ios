@@ -6,11 +6,16 @@ struct ContentView: View {
     @State private var opts = CleanupRunner.Options()
     @State private var skipText = ""
     @State private var showConfirm = false
+    @State private var confirmWord = ""
     @State private var showLog = false
+    @State private var update: UpdateInfo?
+    @State private var updateStatus: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                updateSection
+
                 if !vm.accounts.isEmpty {
                     accountSection
                 }
@@ -39,11 +44,11 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Очистка Telegram")
-            .alert("Подтверждение", isPresented: $showConfirm) {
-                Button("Выполнить", role: .destructive) { runNow() }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Очистка будет выполнена НАСТОЯЩИМ образом, часть действий необратима. Ты сделал экспорт данных Telegram?")
+            .task {
+                update = await UpdateChecker.latest()
+            }
+            .sheet(isPresented: $showConfirm) {
+                confirmSheet
             }
         }
     }
@@ -54,6 +59,38 @@ struct ContentView: View {
         }
         return vm.log
     }
+
+    // MARK: - Обновления
+
+    private var updateSection: some View {
+        Section("Обновление") {
+            if let update {
+                Text("Вышла новая сборка \(update.build).")
+                Link("Скачать IPA", destination: update.ipaURL)
+                Text("Скачай файл и открой его в LiveContainer вместо старого. Если вход слетит, войди заново.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button("Проверить обновления") {
+                Task {
+                    updateStatus = "Проверяем..."
+                    if let found = await UpdateChecker.latest() {
+                        update = found
+                        updateStatus = nil
+                    } else {
+                        updateStatus = "Новых версий нет (или нет связи с GitHub)."
+                    }
+                }
+            }
+            if let updateStatus {
+                Text(updateStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Аккаунты
 
     private var accountSection: some View {
         Section("Аккаунты") {
@@ -114,6 +151,8 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Очистка
+
     private var readySection: some View {
         Group {
             Section {
@@ -127,6 +166,18 @@ struct ContentView: View {
                 Toggle("Мои группы и каналы", isOn: $opts.owned)
                 Toggle("Контакты", isOn: $opts.contacts)
                 Toggle("Заблокированные", isOn: $opts.blocked)
+            }
+
+            Section("Скорость") {
+                Picker("Скорость", selection: $opts.speed) {
+                    ForEach(CleanupRunner.Speed.allCases) { speed in
+                        Text(speed.title).tag(speed)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text(opts.speed.hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Режим") {
@@ -147,6 +198,7 @@ struct ContentView: View {
                 }
                 .disabled(cleanup.isRunning)
                 .frame(maxWidth: .infinity)
+
                 if cleanup.isRunning {
                     Button("Стоп", role: .destructive) {
                         cleanup.stop()
@@ -155,6 +207,38 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    /// Окно подтверждения: нужно ввести слово, чтобы выполнить реальную чистку.
+    private var confirmSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Очистка выполнится НАСТОЯЩИМ образом. Часть действий необратима: выход из чатов и групп, удаление переписки у тебя, разблокировка людей.")
+                    Text("Если ещё не делал экспорт данных Telegram, сделай его сначала.")
+                        .foregroundStyle(.secondary)
+                }
+                Section("Чтобы продолжить, напиши УДАЛИТЬ") {
+                    TextField("УДАЛИТЬ", text: $confirmWord)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                }
+                Section {
+                    Button("Выполнить") {
+                        showConfirm = false
+                        runNow()
+                    }
+                    .tint(.red)
+                    .disabled(confirmWord.trimmingCharacters(in: .whitespaces).uppercased() != "УДАЛИТЬ")
+                    Button("Отмена", role: .cancel) {
+                        showConfirm = false
+                    }
+                }
+            }
+            .navigationTitle("Подтверждение")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func start() {
@@ -167,6 +251,7 @@ struct ContentView: View {
         guard opts.anySelected, vm.client != nil else { return }
 
         if opts.run {
+            confirmWord = ""
             showConfirm = true
         } else {
             runNow()
