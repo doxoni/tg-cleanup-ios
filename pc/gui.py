@@ -14,6 +14,8 @@ from telethon import TelegramClient
 import cleanup  # функции очистки из cleanup.py
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Файлы, упакованные внутрь .exe, лежат во временной папке PyInstaller
+BUNDLE = getattr(sys, "_MEIPASS", HERE)
 CONFIG_PATH = os.path.join(HERE, "config.json")
 SESSIONS_DIR = os.path.join(HERE, "sessions")
 
@@ -176,10 +178,30 @@ def setup_combobox_style(root):
 
 # ================== приложение ==================
 
+def enable_sharp_text():
+    """На Windows без этого текст и окно размываются при масштабе 125%/150%."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
 class App:
     def __init__(self, root):
         self.root = root
         self.root.title("Очистка Telegram")
+        icon = os.path.join(BUNDLE, "icon.ico")
+        if os.path.exists(icon):
+            try:
+                self.root.iconbitmap(icon)
+            except Exception:
+                pass
         self.root.geometry("680x860")
         self.root.minsize(600, 740)
         self.root.configure(bg=BG)
@@ -637,6 +659,12 @@ class App:
 
 
 if __name__ == "__main__":
+    enable_sharp_text()
     root = tk.Tk()
+    try:
+        # Масштаб шрифтов под настройки экрана Windows
+        root.tk.call("tk", "scaling", root.winfo_fpixels("1i") / 72)
+    except Exception:
+        pass
     App(root)
     root.mainloop()
