@@ -57,6 +57,8 @@ final class CleanupRunner: ObservableObject {
 
     @Published var log = ""
     @Published var isRunning = false
+    /// Сколько чатов подходит под фильтры (после подсчёта)
+    @Published var matchCount: Int?
     private var worker: Task<Void, Never>?
     private var pauseNs: UInt64 = Speed.normal.pauseNs
 
@@ -64,6 +66,43 @@ final class CleanupRunner: ObservableObject {
     func start(client: TDLibClient, myId: Int, options: Options) {
         guard !isRunning else { return }
         worker = Task { await run(client: client, myId: myId, options: options) }
+    }
+
+    /// Считает, сколько чатов подходит под выбранные фильтры. Ничего не меняет.
+    func countChats(client: TDLibClient, myId: Int, options: Options) {
+        guard !isRunning else { return }
+        var preview = options
+        preview.run = false
+        matchCount = nil
+        worker = Task { await run(client: client, myId: myId, options: preview) }
+    }
+
+    /// Очищает локальный кэш медиа (фото, видео, файлы). Переписка и аккаунт не трогаются.
+    func clearMediaCache(client: TDLibClient) {
+        guard !isRunning else { return }
+        worker = Task {
+            isRunning = true
+            log = ""
+            append("== Кэш медиа ==")
+            do {
+                // size/ttl/count = 0: удалить все файлы из локального кэша, которые можно удалить
+                let res = try await call(client, [
+                    "@type": "optimizeStorage",
+                    "size": 0, "ttl": 0, "count": 0, "immunity_delay": 0,
+                ])
+                let files = (res["count"] as? NSNumber)?.intValue ?? 0
+                let mb = Double((res["size"] as? NSNumber)?.int64Value ?? 0) / 1_048_576
+                append("Осталось в кэше: \(files) файлов, \(String(format: "%.1f", mb)) МБ")
+                append("Готово.")
+            } catch is CancellationError {
+                append("Остановлено.")
+            } catch let e as TDError {
+                append("Ошибка \(e.code): \(e.message)")
+            } catch {
+                append("Ошибка: \(error.localizedDescription)")
+            }
+            isRunning = false
+        }
     }
 
     /// Останавливает очистку. Уже выполненные действия не откатываются.
@@ -196,6 +235,7 @@ final class CleanupRunner: ObservableObject {
             if allLoaded { break }
         }
         append("Чатов к обработке: \(handled)")
+        matchCount = handled
     }
 
     /// Возвращает true, если чат попал под очистку.

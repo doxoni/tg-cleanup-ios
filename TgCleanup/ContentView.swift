@@ -201,6 +201,29 @@ struct ContentView: View {
                 TextField("например: мама, работа", text: $skipText)
             }
 
+            Section("Кэш и подсчёт") {
+                if let n = cleanup.matchCount {
+                    Text("Подходит чатов под фильтры: \(n)")
+                        .font(.headline)
+                }
+                Button("Посчитать подходящие чаты") {
+                    prepareOptions()
+                    if let client = vm.client {
+                        cleanup.countChats(client: client, myId: vm.myId, options: opts)
+                    }
+                }
+                .disabled(cleanup.isRunning)
+                Button("Очистить кэш медиа") {
+                    if let client = vm.client {
+                        cleanup.clearMediaCache(client: client)
+                    }
+                }
+                .disabled(cleanup.isRunning)
+                Text("Удаляет только локальные копии фото и видео. Переписка и аккаунт не меняются, файлы скачаются снова при открытии.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 Button(cleanup.isRunning ? "Работает..." : "Старт") {
                     start()
@@ -250,13 +273,18 @@ struct ContentView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func start() {
-        showLog = true
+    /// Переносит настройки из полей экрана в opts.
+    private func prepareOptions() {
         opts.olderThanMonths = onlyOld ? opts.olderThanMonths : 0
         opts.skip = skipText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+    }
+
+    private func start() {
+        showLog = true
+        prepareOptions()
 
         guard opts.anySelected, vm.client != nil else { return }
 
