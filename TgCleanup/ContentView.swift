@@ -150,6 +150,12 @@ struct ContentView: View {
             Button("Отправить код") {
                 vm.submitCode()
             }
+            Button("Отправить код повторно") {
+                vm.resendCode()
+            }
+            Text("Если кода нет, подожди минуту: Telegram ограничивает частоту запросов. Код приходит в приложение Telegram на других устройствах или по SMS.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

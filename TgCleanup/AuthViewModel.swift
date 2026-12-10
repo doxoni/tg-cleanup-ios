@@ -27,6 +27,7 @@ final class AuthViewModel: ObservableObject {
     @Published var myName = ""
 
     private(set) var myId = 0
+    private var pendingCodeHint: String?
     private var tg: TDLibClient?
 
     var client: TDLibClient? { tg }
@@ -91,6 +92,28 @@ final class AuthViewModel: ObservableObject {
         step = .settings
     }
 
+    /// Запрашивает код ещё раз (Telegram ограничивает частоту, не чаще раза в минуту).
+    func resendCode() {
+        tg?.send(["@type": "resendAuthenticationCode", "reason": ["@type": "resendCodeReasonUserRequest"]])
+        append("Запросили код повторно.")
+    }
+
+    /// Говорит, куда ушёл код: в приложение Telegram на другом устройстве или SMS.
+    private func codeHint(_ state: [String: Any]) -> String {
+        let info = state["code_info"] as? [String: Any]
+        let kind = ((info?["type"] as? [String: Any])?["@type"] as? String) ?? ""
+        switch kind {
+        case "authenticationCodeTypeTelegramMessage":
+            return "Код отправлен в приложение Telegram на твоём другом устройстве."
+        case "authenticationCodeTypeSms":
+            return "Код отправлен SMS на номер."
+        case "authenticationCodeTypeCall", "authenticationCodeTypeFlashCall":
+            return "Код придёт звонком."
+        default:
+            return "Код отправлен."
+        }
+    }
+
     func submitCode() {
         tg?.send(["@type": "checkAuthenticationCode", "code": code])
     }
@@ -134,6 +157,9 @@ final class AuthViewModel: ObservableObject {
         case "updateAuthorizationState":
             guard let state = update["authorization_state"] as? [String: Any],
                   let type = state["@type"] as? String else { return }
+            if type == "authorizationStateWaitCode" {
+                pendingCodeHint = codeHint(state)
+            }
             authorizationChanged(type, account: account)
         case "user":
             myName = (update["first_name"] as? String) ?? ""
@@ -154,7 +180,7 @@ final class AuthViewModel: ObservableObject {
             tg?.send(["@type": "setAuthenticationPhoneNumber", "phone_number": account.phone])
         case "authorizationStateWaitCode":
             step = .code
-            append("Код отправлен в Telegram.")
+            append(pendingCodeHint ?? "Код отправлен.")
         case "authorizationStateWaitPassword":
             step = .password
             append("Нужен пароль двухэтапной проверки.")
