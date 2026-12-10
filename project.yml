@@ -6,6 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGN_IDENTITY: ""
     SWIFT_OBJC_BRIDGING_HEADER: TgCleanup/Bridging-Header.h
@@ -40,6 +41,6 @@ targets:
       path: TgCleanup/Info.plist
       properties:
         CFBundleDisplayName: TgCleanup
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "1"
         UILaunchScreen: {}

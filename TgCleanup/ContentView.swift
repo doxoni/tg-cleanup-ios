@@ -46,7 +46,7 @@ struct ContentView: View {
             }
             .navigationTitle("Очистка Telegram")
             .task {
-                update = await UpdateChecker.latest()
+                await checkUpdates(manual: false)
             }
             .sheet(isPresented: $showConfirm) {
                 confirmSheet
@@ -65,6 +65,9 @@ struct ContentView: View {
 
     private var updateSection: some View {
         Section("Обновление") {
+            Text("Версия приложения: \(UpdateChecker.versionText)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if let update {
                 Text("Вышла новая сборка \(update.build).")
                 Link("Скачать IPA", destination: update.ipaURL)
@@ -73,21 +76,28 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             Button("Проверить обновления") {
-                Task {
-                    updateStatus = "Проверяем..."
-                    if let found = await UpdateChecker.latest() {
-                        update = found
-                        updateStatus = nil
-                    } else {
-                        updateStatus = "Новых версий нет (или нет связи с GitHub)."
-                    }
-                }
+                Task { await checkUpdates(manual: true) }
             }
             if let updateStatus {
                 Text(updateStatus)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func checkUpdates(manual: Bool) async {
+        if manual { updateStatus = "Проверяем..." }
+        switch await UpdateChecker.check() {
+        case .newer(let info):
+            update = info
+            updateStatus = nil
+        case .upToDate:
+            update = nil
+            updateStatus = "У тебя последняя версия."
+        case .failed(let reason):
+            update = nil
+            updateStatus = "Не удалось проверить: \(reason)."
         }
     }
 
