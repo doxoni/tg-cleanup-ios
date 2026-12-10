@@ -39,6 +39,8 @@ final class CleanupRunner: ObservableObject {
 
     struct Options {
         var speed: Speed = .normal
+        /// Чистить только чаты, где последнее сообщение старше N месяцев (0 = без фильтра)
+        var olderThanMonths = 6
         var privateChats = false
         var groups = false
         var channels = false
@@ -133,6 +135,7 @@ final class CleanupRunner: ObservableObject {
     // MARK: - Чаты
 
     private struct ChatInfo {
+        let lastDate: Int     // unix-время последнего сообщения, 0 если сообщений нет
         let title: String
         let kind: String      // private, group, channel, other
         let owner: Bool
@@ -142,29 +145,30 @@ final class CleanupRunner: ObservableObject {
     private func describeChat(client: TDLibClient, id: Int) async throws -> ChatInfo {
         let chat = try await call(client, ["@type": "getChat", "chat_id": id])
         let title = (chat["title"] as? String) ?? "без названия"
+        let lastDate = ((chat["last_message"] as? [String: Any])?["date"] as? NSNumber)?.intValue ?? 0
         guard let type = chat["type"] as? [String: Any], let typeName = type["@type"] as? String else {
-            return ChatInfo(title: title, kind: "other", owner: false, userId: nil)
+            return ChatInfo(lastDate: lastDate, title: title, kind: "other", owner: false, userId: nil)
         }
         switch typeName {
         case "chatTypePrivate", "chatTypeSecret":
             let userId = (type["user_id"] as? NSNumber)?.intValue
-            return ChatInfo(title: title, kind: "private", owner: false, userId: userId)
+            return ChatInfo(lastDate: lastDate, title: title, kind: "private", owner: false, userId: userId)
         case "chatTypeBasicGroup":
             let gid = (type["basic_group_id"] as? NSNumber)?.intValue ?? 0
             let g = try await call(client, ["@type": "getBasicGroup", "basic_group_id": gid])
             let status = (g["status"] as? [String: Any])?["@type"] as? String
-            return ChatInfo(title: title, kind: "group", owner: status == "chatMemberStatusCreator", userId: nil)
+            return ChatInfo(lastDate: lastDate, title: title, kind: "group", owner: status == "chatMemberStatusCreator", userId: nil)
         case "chatTypeSupergroup":
             let sid = (type["supergroup_id"] as? NSNumber)?.intValue ?? 0
             let isChannel = (type["is_channel"] as? Bool) ?? false
             let s = try await call(client, ["@type": "getSupergroup", "supergroup_id": sid])
             let status = (s["status"] as? [String: Any])?["@type"] as? String
-            return ChatInfo(title: title,
+            return ChatInfo(lastDate: lastDate, title: title,
                             kind: isChannel ? "channel" : "group",
                             owner: status == "chatMemberStatusCreator",
                             userId: nil)
         default:
-            return ChatInfo(title: title, kind: "other", owner: false, userId: nil)
+            return ChatInfo(lastDate: lastDate, title: title, kind: "other", owner: false, userId: nil)
         }
     }
 
@@ -200,6 +204,13 @@ final class CleanupRunner: ObservableObject {
 
         if options.skip.contains(where: { info.title.localizedCaseInsensitiveContains($0) }) {
             return false
+        }
+
+        if options.olderThanMonths > 0 {
+            let cutoff = Int(Date().timeIntervalSince1970) - options.olderThanMonths * 30 * 86_400
+            if info.lastDate > cutoff {
+                return false   // есть недавняя активность, не трогаем
+            }
         }
 
         let label: String

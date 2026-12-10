@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var skipText = ""
     @State private var showConfirm = false
     @State private var confirmWord = ""
+    @State private var onlyOld = false
     @State private var showLog = false
     @State private var update: UpdateInfo?
     @State private var updateStatus: String?
@@ -168,6 +169,14 @@ struct ContentView: View {
                 Toggle("Заблокированные", isOn: $opts.blocked)
             }
 
+            Section("Старые чаты (только для чатов, групп и каналов)") {
+                Toggle("Трогать только давно неактивные", isOn: $onlyOld)
+                if onlyOld {
+                    Stepper("Нет сообщений больше \(opts.olderThanMonths) мес.",
+                            value: $opts.olderThanMonths, in: 1...60)
+                }
+            }
+
             Section("Скорость") {
                 Picker("Скорость", selection: $opts.speed) {
                     ForEach(CleanupRunner.Speed.allCases) { speed in
@@ -243,6 +252,7 @@ struct ContentView: View {
 
     private func start() {
         showLog = true
+        opts.olderThanMonths = onlyOld ? opts.olderThanMonths : 0
         opts.skip = skipText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
