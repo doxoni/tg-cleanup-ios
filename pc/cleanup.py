@@ -124,18 +124,20 @@ async def clean_dialogs(client, args):
                 verified = getattr(ent, "verified", False)
                 suspicious = not verified and (looks_arabic_script(name) or looks_arabic_script(last_text))
                 if suspicious:
-                    print(f"  подозрительный бот (фарси/арабский): {name}")
+                    print(f"  подозрительный бот (фарси/арабский): блокирую и удаляю чат — {name}")
                     done += 1
                     if args.run:
                         try:
                             inp = await client.get_input_entity(ent)
                             await safe(client, functions.contacts.BlockRequest(id=inp))
+                            await safe(client.delete_dialog, ent)
                         except StopRequested:
                             raise
                         except Exception as e:
                             print(f"    ошибка: {e}")
-                    if not args.private:
-                        continue
+                    # Бот обработан полностью (заблокирован и чат удалён), независимо
+                    # от флага --private — дальше его не обрабатываем второй раз.
+                    continue
             if not args.private:
                 continue
             kind = "чат"

@@ -290,17 +290,23 @@ final class CleanupRunner: ObservableObject {
                     let suspicious = !verified
                         && (looksArabicScript(name) || looksArabicScript(info.lastText))
                     if suspicious {
-                        append("  подозрительный бот (фарси/арабский): \(name)")
+                        append("  подозрительный бот (фарси/арабский): блокирую и удаляю чат — \(name)")
                         if options.run {
                             _ = try await call(client, [
                                 "@type": "setMessageSenderBlockList",
                                 "sender_id": ["@type": "messageSenderUser", "user_id": uid],
                                 "block_list": ["@type": "blockListMain"],
                             ])
+                            _ = try await call(client, [
+                                "@type": "deleteChatHistory",
+                                "chat_id": id,
+                                "remove_from_chat_list": true,
+                                "revoke": false,
+                            ])
                         }
-                        if !options.privateChats {
-                            return true   // бот обработан; саму переписку не трогаем
-                        }
+                        // Бот обработан полностью (заблокирован и чат удалён), независимо
+                        // от галочки «Личные чаты» — дальше его не обрабатываем второй раз.
+                        return true
                     }
                 }
             }
