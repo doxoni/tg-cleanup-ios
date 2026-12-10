@@ -1,4 +1,4 @@
-name: Build IPA
+name: Build IPA and EXE
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  ios:
     runs-on: macos-latest
     timeout-minutes: 300
     steps:
@@ -69,10 +69,56 @@ jobs:
           name: TgCleanup-ipa
           path: TgCleanup.ipa
 
-      - name: Publish release with IPA
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install telethon pyinstaller
+
+      - name: Build EXE
+        working-directory: pc
+        run: pyinstaller --noconfirm --onefile --windowed --name TgCleanup gui.py
+
+      - name: Copy EXE to root
+        shell: pwsh
+        run: Copy-Item pc/dist/TgCleanup.exe TgCleanup.exe
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: TgCleanup-exe
+          path: TgCleanup.exe
+
+  release:
+    needs: [ios, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: TgCleanup-ipa
+
+      - name: Download EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: TgCleanup-exe
+
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: IPA сборка #${{ github.run_number }}
-          body: "Коммит ${{ github.sha }}. Скачать TgCleanup.ipa и установить через LiveContainer."
-          files: TgCleanup.ipa
+          name: Сборка #${{ github.run_number }}
+          body: |
+            Коммит ${{ github.sha }}.
+            iPhone: скачать TgCleanup.ipa и открыть через LiveContainer.
+            Windows: скачать TgCleanup.exe и запустить.
+          files: |
+            TgCleanup.ipa
+            TgCleanup.exe
