@@ -84,7 +84,7 @@ jobs:
 
       - name: Build EXE
         working-directory: pc
-        run: pyinstaller --noconfirm --onefile --windowed --name TgCleanup gui.py
+        run: pyinstaller --noconfirm --onefile --windowed --icon icon.ico --name TgCleanup gui.py
 
       - name: Copy EXE to root
         shell: pwsh

@@ -9,7 +9,7 @@ python -m pip install --quiet pyinstaller telethon
 if errorlevel 1 goto failed
 
 echo Building exe...
-python -m PyInstaller --noconfirm --onefile --windowed --name TgCleanup gui.py
+python -m PyInstaller --noconfirm --onefile --windowed --icon icon.ico --name TgCleanup gui.py
 if errorlevel 1 goto failed
 
 echo.
