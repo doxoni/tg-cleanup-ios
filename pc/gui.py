@@ -46,6 +46,7 @@ OPTIONS = [
     ("owned", "Мои группы и каналы", "трогать и те, что создал сам (обычно пропускаются)"),
     ("contacts", "Контакты", "удалить все контакты из телефонной книги"),
     ("blocked", "Заблокированные", "разблокировать всех"),
+    ("bots", "Боты: заблокировать", "если пишут в личку — заблокировать, чтобы не писали снова"),
 ]
 
 
@@ -293,6 +294,15 @@ class App:
                 bg=CARD, fg=TEXT, selectcolor=CARD_2, activebackground=CARD,
                 activeforeground=TEXT, font=FONT, highlightthickness=0, bd=0,
             ).pack(side="left", padx=(8, 0))
+        bots_row = tk.Frame(filt_card, bg=CARD)
+        bots_row.pack(fill="x", pady=(8, 0))
+        self.keep_bots_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            bots_row, text="При разблокировке не трогать ботов (останутся в ЧС)", variable=self.keep_bots_var,
+            bg=CARD, fg=TEXT, selectcolor=CARD_2, activebackground=CARD,
+            activeforeground=TEXT, font=FONT, highlightthickness=0, bd=0,
+        ).pack(side="left")
+
         old_row = tk.Frame(filt_card, bg=CARD)
         old_row.pack(fill="x", pady=(8, 0))
         self.old_var = tk.BooleanVar(value=False)
@@ -480,6 +490,7 @@ class App:
             skip=[s.strip() for s in self.skip_entry.get().split(",") if s.strip()],
             speed=self.speed_var.get(),
             older_months=max(1, min(months, 60)) if self.old_var.get() else 0,
+            keep_bots_blocked=self.keep_bots_var.get(),
         )
         for key, var in self.vars.items():
             setattr(args, key, var.get())
@@ -506,7 +517,7 @@ class App:
         if not acc:
             return
         args = self.collect_args()
-        if not any([args.private, args.groups, args.channels, args.contacts, args.blocked]):
+        if not any([args.private, args.groups, args.channels, args.contacts, args.blocked, args.bots]):
             messagebox.showwarning("Нет выбора", "Отметь хотя бы одну категорию.")
             return
         if args.run and not self.confirm_word(acc["name"]):

@@ -183,6 +183,16 @@ struct ContentView: View {
                 Toggle("Мои группы и каналы", isOn: $opts.owned)
                 Toggle("Контакты", isOn: $opts.contacts)
                 Toggle("Заблокированные", isOn: $opts.blocked)
+                if opts.blocked {
+                    Toggle("Не трогать ботов (останутся в ЧС)", isOn: $opts.keepBotsBlocked)
+                        .padding(.leading, 12)
+                }
+                Toggle("Боты: заблокировать, если пишут", isOn: $opts.blockBots)
+                if opts.blockBots {
+                    Text("Проверяет личные чаты и блокирует ботов — после этого они не смогут писать снова.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Старые чаты (только для чатов, групп и каналов)") {

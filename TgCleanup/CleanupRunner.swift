@@ -47,11 +47,13 @@ final class CleanupRunner: ObservableObject {
         var owned = false
         var contacts = false
         var blocked = false
+        var blockBots = false        // Отдельная категория: блокировать ботов, которые пишут в личку
+        var keepBotsBlocked = false  // При разблокировке не трогать ботов (чтобы не писали снова)
         var run = false
         var skip: [String] = []
 
         var anySelected: Bool {
-            privateChats || groups || channels || contacts || blocked
+            privateChats || groups || channels || contacts || blocked || blockBots
         }
     }
 
@@ -119,7 +121,7 @@ final class CleanupRunner: ObservableObject {
         pauseNs = options.speed.pauseNs
         append(options.run ? "РЕЖИМ: РЕАЛЬНОЕ выполнение" : "РЕЖИМ: тест (ничего не меняется)")
         do {
-            if options.privateChats || options.groups || options.channels {
+            if options.privateChats || options.groups || options.channels || options.blockBots {
                 try await cleanChats(client: client, myId: myId, options: options)
             }
             if options.contacts {
@@ -259,6 +261,26 @@ final class CleanupRunner: ObservableObject {
         switch info.kind {
         case "private":
             if info.userId == myId { return false }      // «Избранное» не трогаем
+
+            if options.blockBots, let uid = info.userId {
+                let user = try await call(client, ["@type": "getUser", "user_id": uid])
+                let isBot = ((user["type"] as? [String: Any])?["@type"] as? String) == "userTypeBot"
+                if isBot {
+                    let name = (user["first_name"] as? String) ?? info.title
+                    append("  бот: \(name)")
+                    if options.run {
+                        _ = try await call(client, [
+                            "@type": "setMessageSenderBlockList",
+                            "sender_id": ["@type": "messageSenderUser", "user_id": uid],
+                            "block_list": ["@type": "blockListMain"],
+                        ])
+                    }
+                    if !options.privateChats {
+                        return true   // бот обработан; саму переписку не трогаем
+                    }
+                }
+            }
+
             guard options.privateChats else { return false }
             label = "чат"
         case "group":
@@ -345,6 +367,14 @@ final class CleanupRunner: ObservableObject {
 
                 let user = try await call(client, ["@type": "getUser", "user_id": uid])
                 let name = (user["first_name"] as? String) ?? ""
+
+                if options.keepBotsBlocked,
+                   ((user["type"] as? [String: Any])?["@type"] as? String) == "userTypeBot" {
+                    append("  пропуск (бот, остаётся в ЧС): \(name) (\(uid))")
+                    offset += 1
+                    continue
+                }
+
                 append("  разблокировать: \(name) (\(uid))")
                 total += 1
 

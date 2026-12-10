@@ -47,6 +47,10 @@ def parse_args():
                    help="удалить контакты")
     p.add_argument("--blocked", action="store_true",
                    help="разблокировать всех заблокированных")
+    p.add_argument("--bots", action="store_true",
+                   help="заблокировать ботов, которые пишут в личку (чтобы не писали снова)")
+    p.add_argument("--keep-bots-blocked", action="store_true",
+                   help="при --blocked не трогать ботов: пусть остаются в чёрном списке")
     p.add_argument("--all", action="store_true",
                    help="включить все категории сразу")
     p.add_argument("--skip", action="append", default=[], metavar="ТЕКСТ",
@@ -59,7 +63,7 @@ def parse_args():
 
     if args.all:
         args.private = args.groups = args.channels = args.contacts = args.blocked = True
-    if not any([args.private, args.groups, args.channels, args.contacts, args.blocked]):
+    if not any([args.private, args.groups, args.channels, args.contacts, args.blocked, args.bots]):
         p.error("укажи хотя бы один флаг категории, например --private или --all")
     return args
 
@@ -102,7 +106,23 @@ async def clean_dialogs(client, args):
             continue
 
         if d.is_user:
-            if not args.private or ent.is_self:
+            if ent.is_self:
+                continue
+            is_bot = getattr(ent, "bot", False)
+            if is_bot and args.bots:
+                print(f"  бот: {name}")
+                done += 1
+                if args.run:
+                    try:
+                        inp = await client.get_input_entity(ent)
+                        await safe(client, functions.contacts.BlockRequest(id=inp))
+                    except StopRequested:
+                        raise
+                    except Exception as e:
+                        print(f"    ошибка: {e}")
+                if not args.private:
+                    continue
+            if not args.private:
                 continue
             kind = "чат"
         else:
@@ -165,6 +185,12 @@ async def clean_blocked(client, args):
                 offset += 1      # не человек (чат) или уже обработан: пропускаем
                 continue
             seen.add(uid)
+
+            if getattr(args, "keep_bots_blocked", False) and getattr(u, "bot", False):
+                print(f"  пропуск (бот, остаётся в ЧС): {u.first_name or ''} ({uid})")
+                offset += 1
+                continue
+
             print(f"  разблокировать: {u.first_name or ''} ({uid})")
             total += 1
 
