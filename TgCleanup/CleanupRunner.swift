@@ -6,7 +6,39 @@ import SwiftUI
 /// без ожидания полного списка. Всё, что уже сделано, остаётся даже при остановке.
 @MainActor
 final class CleanupRunner: ObservableObject {
+    /// Скорость: пауза между запросами к Telegram
+    enum Speed: String, CaseIterable, Identifiable {
+        case fast, normal, slow
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .fast: return "Быстро"
+            case .normal: return "Обычно"
+            case .slow: return "Медленно"
+            }
+        }
+
+        var hint: String {
+            switch self {
+            case .fast: return "Быстрее всего, но выше риск ограничения от Telegram (FloodWait)."
+            case .normal: return "Рекомендуется: хороший баланс скорости и безопасности."
+            case .slow: return "Самый безопасный вариант, но дольше всего."
+            }
+        }
+
+        var pauseNs: UInt64 {
+            switch self {
+            case .fast: return 50_000_000
+            case .normal: return 150_000_000
+            case .slow: return 400_000_000
+            }
+        }
+    }
+
     struct Options {
+        var speed: Speed = .normal
         var privateChats = false
         var groups = false
         var channels = false
@@ -24,6 +56,7 @@ final class CleanupRunner: ObservableObject {
     @Published var log = ""
     @Published var isRunning = false
     private var worker: Task<Void, Never>?
+    private var pauseNs: UInt64 = Speed.normal.pauseNs
 
     /// Запускает очистку в фоне.
     func start(client: TDLibClient, myId: Int, options: Options) {
@@ -40,6 +73,7 @@ final class CleanupRunner: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
         log = ""
+        pauseNs = options.speed.pauseNs
         append(options.run ? "РЕЖИМ: РЕАЛЬНОЕ выполнение" : "РЕЖИМ: тест (ничего не меняется)")
         do {
             if options.privateChats || options.groups || options.channels {
@@ -85,7 +119,7 @@ final class CleanupRunner: ObservableObject {
                     }
                 }
                 // Короткая пауза между запросами, чтобы не грузить телефон
-                try await Task.sleep(nanoseconds: 150_000_000)
+                try await Task.sleep(nanoseconds: pauseNs)
                 return result
             } catch let e as TDError where e.code == 429 && attempts < 5 {
                 attempts += 1
