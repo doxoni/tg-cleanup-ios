@@ -201,6 +201,24 @@ struct ContentView: View {
                 TextField("например: мама, работа", text: $skipText)
             }
 
+            Section("Итоги года") {
+                Button("Посчитать итоги года") {
+                    if let client = vm.client {
+                        cleanup.startYearReport(client: client, myId: vm.myId, speed: opts.speed)
+                    }
+                }
+                .disabled(cleanup.isRunning)
+                Text("Считает по личным чатам за текущий год. Может занять несколько минут, если чатов много.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let lines = cleanup.yearReport {
+                    ForEach(lines, id: \.self) { line in
+                        Text(line)
+                            .font(.subheadline)
+                    }
+                }
+            }
+
             Section("Кэш и подсчёт") {
                 if let n = cleanup.matchCount {
                     Text("Подходит чатов под фильтры: \(n)")

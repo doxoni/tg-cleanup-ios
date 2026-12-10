@@ -59,8 +59,10 @@ final class CleanupRunner: ObservableObject {
     @Published var isRunning = false
     /// Сколько чатов подходит под фильтры (после подсчёта)
     @Published var matchCount: Int?
-    private var worker: Task<Void, Never>?
-    private var pauseNs: UInt64 = Speed.normal.pauseNs
+    /// Строки итогов года (после подсчёта)
+    @Published var yearReport: [String]?
+    var worker: Task<Void, Never>?
+    var pauseNs: UInt64 = Speed.normal.pauseNs
 
     /// Запускает очистку в фоне.
     func start(client: TDLibClient, myId: Int, options: Options) {
@@ -137,7 +139,7 @@ final class CleanupRunner: ObservableObject {
         isRunning = false
     }
 
-    private func append(_ text: String) {
+    func append(_ text: String) {
         log += text + "\n"
         // Храним только последние строки, чтобы длинный журнал не тормозил экран
         let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
@@ -149,7 +151,7 @@ final class CleanupRunner: ObservableObject {
     // MARK: - Запросы к TDLib
 
     /// Запрос с повтором при FloodWait (ошибка 429 «retry after N»).
-    private func call(_ client: TDLibClient, _ request: [String: Any]) async throws -> [String: Any] {
+    func call(_ client: TDLibClient, _ request: [String: Any]) async throws -> [String: Any] {
         var attempts = 0
         while true {
             try Task.checkCancellation()
