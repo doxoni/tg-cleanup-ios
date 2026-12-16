@@ -49,6 +49,7 @@ final class CleanupRunner: ObservableObject {
         var blocked = false
         var blockBots = false        // Отдельная категория: блокировать ботов, которые пишут в личку
         var keepBotsBlocked = false  // При разблокировке не трогать ботов (чтобы не писали снова)
+        var deleteEvenIfRecent = false  // Явно: удалять чаты с подозрительными ботами, даже если переписка недавняя
         var run = false
         var skip: [String] = []
 
@@ -260,11 +261,46 @@ final class CleanupRunner: ObservableObject {
     }
 
     /// Возвращает true, если чат попал под очистку.
+    /// Подозрительный бот (непроверенный, с арабским/фарси): блокируем и удаляем чат.
+    /// Возвращает true, если бот обработан и дальше чат трогать не нужно.
+    private func handleSuspiciousBot(client: TDLibClient, myId: Int, options: Options, id: Int, info: ChatInfo) async throws -> Bool {
+        guard options.blockBots, info.kind == "private", info.userId != myId, let uid = info.userId else { return false }
+        let user = try await call(client, ["@type": "getUser", "user_id": uid])
+        let isBot = ((user["type"] as? [String: Any])?["@type"] as? String) == "userTypeBot"
+        guard isBot else { return false }
+        let name = (user["first_name"] as? String) ?? info.title
+        let verified = (user["is_verified"] as? Bool) ?? false
+        let suspicious = !verified && (looksArabicScript(name) || looksArabicScript(info.lastText))
+        guard suspicious else { return false }
+
+        append("  подозрительный бот (фарси/арабский): блокирую и удаляю чат — \(name)")
+        if options.run {
+            _ = try await call(client, [
+                "@type": "setMessageSenderBlockList",
+                "sender_id": ["@type": "messageSenderUser", "user_id": uid],
+                "block_list": ["@type": "blockListMain"],
+            ])
+            _ = try await call(client, [
+                "@type": "deleteChatHistory",
+                "chat_id": id,
+                "remove_from_chat_list": true,
+                "revoke": false,
+            ])
+        }
+        return true
+    }
+
     private func processChat(client: TDLibClient, myId: Int, options: Options, id: Int) async throws -> Bool {
         let info = try await describeChat(client: client, id: id)
 
         if options.skip.contains(where: { info.title.localizedCaseInsensitiveContains($0) }) {
             return false
+        }
+
+        // Подозрительный бот: с галочкой «даже если переписка недавняя» обрабатываем до фильтра давности
+        if options.deleteEvenIfRecent,
+           try await handleSuspiciousBot(client: client, myId: myId, options: options, id: id, info: info) {
+            return true
         }
 
         if options.olderThanMonths > 0 {
@@ -279,36 +315,9 @@ final class CleanupRunner: ObservableObject {
         case "private":
             if info.userId == myId { return false }      // «Избранное» не трогаем
 
-            if options.blockBots, let uid = info.userId {
-                let user = try await call(client, ["@type": "getUser", "user_id": uid])
-                let isBot = ((user["type"] as? [String: Any])?["@type"] as? String) == "userTypeBot"
-                if isBot {
-                    let name = (user["first_name"] as? String) ?? info.title
-                    // Трогаем не всех ботов, а только подозрительных: текст на арабском/фарси
-                    // (имя или последнее сообщение), без проверенного юзернейма от Telegram
-                    let verified = (user["is_verified"] as? Bool) ?? false
-                    let suspicious = !verified
-                        && (looksArabicScript(name) || looksArabicScript(info.lastText))
-                    if suspicious {
-                        append("  подозрительный бот (фарси/арабский): блокирую и удаляю чат — \(name)")
-                        if options.run {
-                            _ = try await call(client, [
-                                "@type": "setMessageSenderBlockList",
-                                "sender_id": ["@type": "messageSenderUser", "user_id": uid],
-                                "block_list": ["@type": "blockListMain"],
-                            ])
-                            _ = try await call(client, [
-                                "@type": "deleteChatHistory",
-                                "chat_id": id,
-                                "remove_from_chat_list": true,
-                                "revoke": false,
-                            ])
-                        }
-                        // Бот обработан полностью (заблокирован и чат удалён), независимо
-                        // от галочки «Личные чаты» — дальше его не обрабатываем второй раз.
-                        return true
-                    }
-                }
+            if !options.deleteEvenIfRecent,
+               try await handleSuspiciousBot(client: client, myId: myId, options: options, id: id, info: info) {
+                return true
             }
 
             guard options.privateChats else { return false }

@@ -192,6 +192,8 @@ struct ContentView: View {
                     Text("Блокирует и удаляет переписку не со всеми ботами, а только с непроверенными, у которых имя или последнее сообщение на арабском или фарси.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Toggle("Удалять, даже если переписка недавняя", isOn: $opts.deleteEvenIfRecent)
+                        .padding(.leading, 12)
                 }
             }
 

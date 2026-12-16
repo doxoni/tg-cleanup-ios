@@ -57,6 +57,8 @@ def parse_args():
                    help="разблокировать всех заблокированных")
     p.add_argument("--bots", action="store_true",
                    help="заблокировать подозрительных ботов на арабском/фарси (не трогает обычных)")
+    p.add_argument("--bots-even-recent", action="store_true",
+                   help="удалять чаты с подозрительными ботами, даже если переписка недавняя (отменяет фильтр давности для них)")
     p.add_argument("--keep-bots-blocked", action="store_true",
                    help="при --blocked не трогать ботов: пусть остаются в чёрном списке")
     p.add_argument("--all", action="store_true",
@@ -109,8 +111,10 @@ async def clean_dialogs(client, args):
         if skipped_by_name(name, args):
             continue
 
-        # Есть сообщения новее cutoff: чат недавно живой, не трогаем
-        if cutoff and d.date and d.date > cutoff:
+        # Есть сообщения новее cutoff: чат недавно живой, не трогаем.
+        # Ботов с подозрительным текстом фильтр давности не пропускает: их проверим ниже.
+        is_bot_chat = d.is_user and getattr(ent, "bot", False) and args.bots and args.bots_even_recent
+        if cutoff and d.date and d.date > cutoff and not is_bot_chat:
             continue
 
         if d.is_user:

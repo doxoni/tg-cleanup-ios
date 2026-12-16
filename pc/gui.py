@@ -303,6 +303,15 @@ class App:
             activeforeground=TEXT, font=FONT, highlightthickness=0, bd=0,
         ).pack(side="left")
 
+        recent_row = tk.Frame(filt_card, bg=CARD)
+        recent_row.pack(fill="x", pady=(8, 0))
+        self.bots_recent_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            recent_row, text="Подозрительные боты: удалять, даже если переписка недавняя", variable=self.bots_recent_var,
+            bg=CARD, fg=TEXT, selectcolor=CARD_2, activebackground=CARD,
+            activeforeground=TEXT, font=FONT, highlightthickness=0, bd=0,
+        ).pack(side="left")
+
         old_row = tk.Frame(filt_card, bg=CARD)
         old_row.pack(fill="x", pady=(8, 0))
         self.old_var = tk.BooleanVar(value=False)
@@ -491,6 +500,7 @@ class App:
             speed=self.speed_var.get(),
             older_months=max(1, min(months, 60)) if self.old_var.get() else 0,
             keep_bots_blocked=self.keep_bots_var.get(),
+            bots_even_recent=self.bots_recent_var.get(),
         )
         for key, var in self.vars.items():
             setattr(args, key, var.get())
