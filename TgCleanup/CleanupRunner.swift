@@ -39,6 +39,8 @@ final class CleanupRunner: ObservableObject {
 
     struct Options {
         var speed: Speed = .normal
+        /// Чистить и чаты из архива
+        var includeArchive = true
         /// Чистить только чаты, где последнее сообщение старше N месяцев (0 = без фильтра)
         var olderThanMonths = 6
         var privateChats = false
@@ -237,24 +239,32 @@ final class CleanupRunner: ObservableObject {
         append("== Чаты ==")
         var seen = Set<Int>()
         var handled = 0
-        var allLoaded = false
 
-        // Грузим чаты порциями и сразу обрабатываем новые
-        while true {
-            do {
-                _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": "chatListMain"], "limit": 100])
-            } catch let e as TDError where e.code == 404 {
-                allLoaded = true   // TDLib: чатов больше нет
-            }
-            let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": "chatListMain"], "limit": 10000])
-            let ids = (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
-            for id in ids where !seen.contains(id) {
-                seen.insert(id)
-                if try await processChat(client: client, myId: myId, options: options, id: id) {
-                    handled += 1
+        // Основной список и, если включено, архив: это разные списки в Telegram
+        var lists = ["chatListMain"]
+        if options.includeArchive { lists.append("chatListArchive") }
+
+        for list in lists {
+            if list == "chatListArchive" { append("-- Архив --") }
+            var allLoaded = false
+
+            // Грузим чаты порциями и сразу обрабатываем новые
+            while true {
+                do {
+                    _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": list], "limit": 100])
+                } catch let e as TDError where e.code == 404 {
+                    allLoaded = true   // TDLib: чатов больше нет
                 }
+                let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": list], "limit": 10000])
+                let ids = (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
+                for id in ids where !seen.contains(id) {
+                    seen.insert(id)
+                    if try await processChat(client: client, myId: myId, options: options, id: id) {
+                        handled += 1
+                    }
+                }
+                if allLoaded { break }
             }
-            if allLoaded { break }
         }
         append("Чатов к обработке: \(handled)")
         matchCount = handled

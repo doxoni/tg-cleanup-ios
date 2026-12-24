@@ -181,6 +181,7 @@ struct ContentView: View {
                 Toggle("Группы: выйти", isOn: $opts.groups)
                 Toggle("Каналы: выйти", isOn: $opts.channels)
                 Toggle("Мои группы и каналы", isOn: $opts.owned)
+                Toggle("Включая архив", isOn: $opts.includeArchive)
                 Toggle("Контакты", isOn: $opts.contacts)
                 Toggle("Заблокированные", isOn: $opts.blocked)
                 if opts.blocked {

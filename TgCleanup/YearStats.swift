@@ -146,15 +146,18 @@ extension CleanupRunner {
 
     /// Личные чаты (кроме «Избранного» и себя)
     private func privateChats(client: TDLibClient, myId: Int) async throws -> [PrivateChat] {
-        while true {
-            do {
-                _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": "chatListMain"], "limit": 100])
-            } catch let e as TDError where e.code == 404 {
-                break
+        var ids: [Int] = []
+        for list in ["chatListMain", "chatListArchive"] {
+            while true {
+                do {
+                    _ = try await call(client, ["@type": "loadChats", "chat_list": ["@type": list], "limit": 100])
+                } catch let e as TDError where e.code == 404 {
+                    break
+                }
             }
+            let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": list], "limit": 10000])
+            ids += (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
         }
-        let res = try await call(client, ["@type": "getChats", "chat_list": ["@type": "chatListMain"], "limit": 10000])
-        let ids = (res["chat_ids"] as? [NSNumber])?.map { $0.intValue } ?? []
 
         var result: [PrivateChat] = []
         for id in ids {
